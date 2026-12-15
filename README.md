@@ -19,3 +19,7 @@ Butuh Windows 10/11 (.NET Framework 4.x sudah bawaan).
 - **GitHub Actions:** setiap push ke `main`, file `.exe` siap unduh di tab *Actions* → run terbaru → *Artifacts*.
 
 Pengaturan dan riwayat tersimpan di `%APPDATA%\BackedByKaia\`.
+
+## Lisensi
+
+MIT. Lihat [LICENSE](LICENSE).
