@@ -1,0 +1,28 @@
+BACKED BY KAIA - Backup SD Card Studio
+======================================
+
+Cara pakai (untuk staf):
+1. Colok kartu SD ke komputer.
+2. Buka BackedByKaia.exe (dobel klik).
+3. Pilih jenis: Pas Foto atau Self Photo.
+4. Ketik nama customer, misal: Kak Zahra
+   -> nama folder otomatis: 20261215 Pas Foto Kak Zahra
+5. Klik MULAI COPY (atau tekan Enter).
+6. Tunggu kotak HIJAU "SELESAI ... Kartu SD aman untuk diformat".
+   Kalau kotaknya MERAH, JANGAN format kartu, coba copy ulang.
+
+Yang dilakukan aplikasi:
+- Kartu SD hanya DIBACA. Tidak ada file di kartu yang diubah atau dihapus.
+- Yang dicopy isi folder DCIM (foto dari kamera). Kalau tidak ada DCIM, seluruh isi kartu.
+- Tiap file dicek ulang setelah dicopy (harus sama persis dengan aslinya).
+- Foto yang sudah pernah dicopy dilewati (kalau kartu belum diformat antar customer).
+  Hilangkan centang "Lewati foto..." kalau mau copy semuanya lagi.
+- Kalau nama file kembar tapi isinya beda, file baru diberi nama _1, _2, dst.
+- Backup kedua (opsional): pilih folder di hardisk eksternal, foto juga dicopy ke sana.
+
+Pengaturan pertama kali:
+- "Simpan ke folder": folder utama tempat semua folder customer dibuat.
+  Bawaan: Pictures\Backup Studio. Klik "Ganti..." untuk ubah (disimpan otomatis).
+
+Butuh: Windows 10 / 11 (tidak perlu install apa-apa).
+Kalau muncul layar biru "Windows protected your PC": klik "More info" -> "Run anyway".
