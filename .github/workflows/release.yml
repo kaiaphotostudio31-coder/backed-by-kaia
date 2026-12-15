@@ -1,7 +1,7 @@
-name: Lampirkan exe ke Release
+name: Rilis
 on:
-  release:
-    types: [published]
+  push:
+    tags: ['v*']
 permissions:
   contents: write
 jobs:
@@ -17,9 +17,15 @@ jobs:
           copy CARA-PAKAI.txt dist\
       - name: Zip
         shell: pwsh
-        run: Compress-Archive -Path dist\* -DestinationPath BackedByKaia-${{ github.event.release.tag_name }}.zip
+        run: Compress-Archive -Path dist\* -DestinationPath BackedByKaia-${{ github.ref_name }}.zip
       - name: Upload ke release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
-        run: gh release upload "${{ github.event.release.tag_name }}" dist/BackedByKaia.exe "BackedByKaia-${{ github.event.release.tag_name }}.zip" --clobber
+        run: |
+          if gh release view "${{ github.ref_name }}" >/dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" dist/BackedByKaia.exe "BackedByKaia-${{ github.ref_name }}.zip" --clobber
+          else
+            gh release create "${{ github.ref_name }}" dist/BackedByKaia.exe "BackedByKaia-${{ github.ref_name }}.zip" \
+              --title "Backed by Kaia ${{ github.ref_name }}" --notes-file RELEASE_NOTES.md
+          fi

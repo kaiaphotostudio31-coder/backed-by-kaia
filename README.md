@@ -26,7 +26,7 @@ Butuh Windows 10/11 (.NET Framework 4.x sudah bawaan).
 - **Windows:** dobel klik `build.bat` → hasil di `dist\BackedByKaia.exe`
 - **Linux/macOS (Mono):** `./build.sh`
 - **GitHub Actions:** setiap push ke `main`, file `.exe` siap unduh di tab *Actions* → run terbaru → *Artifacts*.
-- **Release:** setiap kali Release baru diterbitkan, `.exe` dan `.zip` otomatis dilampirkan.
+- **Release:** push tag versi (misal `git tag v1.0.1 && git push origin v1.0.1`), Release dengan `.exe` dan `.zip` dibuat otomatis.
 
 Pengaturan dan riwayat tersimpan di `%APPDATA%\BackedByKaia\`.
 
