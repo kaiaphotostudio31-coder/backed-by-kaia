@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Backed by Kaia")]
 [assembly: System.Reflection.AssemblyProduct("Backed by Kaia")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.1.0")]
 
 namespace BackedByKaia
 {
@@ -723,7 +723,6 @@ namespace BackedByKaia
 
                 long done = 0;
                 var riwayatBaru = new List<string>();
-                using (var md5 = MD5.Create())
                 {
                     for (int i = 0; i < antre.Count; i++)
                     {
@@ -733,7 +732,7 @@ namespace BackedByKaia
                         bool semuaOk = true;
                         foreach (var t in tujuan)
                         {
-                            string err = SalinDanVerifikasi(f, t, md5);
+                            string err = SalinDanVerifikasi(f, t);
                             if (err != null) { semuaOk = false; gagal.Add(f.Name + " -> " + err); break; }
                         }
                         if (semuaOk) { ok++; riwayatBaru.Add(Kunci(f)); }
@@ -803,13 +802,16 @@ namespace BackedByKaia
             try { Directory.CreateDirectory(Path.GetDirectoryName(Settings.HistoryPath)); File.AppendAllLines(Settings.HistoryPath, baru); } catch { }
         }
 
-        static byte[] Hash(string path, HashAlgorithm h)
+        // Selalu pakai objek MD5 baru: di .NET Framework objek MD5 tidak bisa dipakai ulang
+        // setelah selesai menghitung ("Hash not valid for use in specified state").
+        static byte[] Hash(string path)
         {
+            using (var h = MD5.Create())
             using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20)) return h.ComputeHash(s);
         }
 
         // Kembalikan null kalau sukses, atau pesan error. Kartu hanya dibuka untuk DIBACA.
-        static string SalinDanVerifikasi(FileInfo f, string folderTujuan, HashAlgorithm md5)
+        static string SalinDanVerifikasi(FileInfo f, string folderTujuan)
         {
             string dest = Path.Combine(folderTujuan, f.Name);
             byte[] hSrc = null;
@@ -819,8 +821,8 @@ namespace BackedByKaia
                 var ada = new FileInfo(dest);
                 if (ada.Length == f.Length)
                 {
-                    if (hSrc == null) hSrc = Hash(f.FullName, md5);
-                    if (hSrc.SequenceEqual(Hash(dest, md5))) return null; // sudah ada, identik
+                    if (hSrc == null) hSrc = Hash(f.FullName);
+                    if (hSrc.SequenceEqual(Hash(dest))) return null; // sudah ada, identik
                 }
                 dest = Path.Combine(folderTujuan, Path.GetFileNameWithoutExtension(f.Name) + "_" + (n++) + f.Extension);
             }
@@ -830,8 +832,9 @@ namespace BackedByKaia
                 try
                 {
                     string tmp = dest + ".copying";
-                    md5.Initialize();
+                    byte[] hBaca;
                     var buf = new byte[1 << 20];
+                    using (var md5 = MD5.Create())
                     using (var input = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
                     using (var output = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
                     {
@@ -843,9 +846,9 @@ namespace BackedByKaia
                         }
                         md5.TransformFinalBlock(buf, 0, 0);
                         output.Flush(true);
+                        hBaca = md5.Hash;
                     }
-                    byte[] hBaca = md5.Hash;
-                    byte[] hTulis = Hash(tmp, md5);
+                    byte[] hTulis = Hash(tmp);
                     if (!hBaca.SequenceEqual(hTulis) || new FileInfo(tmp).Length != f.Length)
                     {
                         File.Delete(tmp);
