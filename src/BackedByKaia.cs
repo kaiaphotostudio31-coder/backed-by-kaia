@@ -14,18 +14,31 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Backed by Kaia")]
 [assembly: System.Reflection.AssemblyProduct("Backed by Kaia")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace BackedByKaia
 {
     static class Program
     {
+        public const string NamaSinyal = "BackedByKaia_TampilkanJendela";
+
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new MainForm());
+            bool baru;
+            using (var mutex = new Mutex(true, "BackedByKaia_SatuAplikasi", out baru))
+            {
+                if (!baru)
+                {
+                    // Aplikasi sudah jalan: minta jendela yang ada untuk muncul, lalu keluar.
+                    try { using (var ev = EventWaitHandle.OpenExisting(NamaSinyal)) ev.Set(); } catch { }
+                    return;
+                }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                bool diamDiam = args.Any(a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase));
+                Application.Run(new MainForm(!diamDiam));
+            }
         }
     }
 
@@ -34,6 +47,7 @@ namespace BackedByKaia
         public string Tujuan = "";
         public string Cadangan = "";
         public bool HanyaBaru = true;
+        public bool MulaiWindows = true;
 
         static string Dir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "BackedByKaia"); } }
         static string FilePath { get { return Path.Combine(Dir, "pengaturan.txt"); } }
@@ -53,6 +67,7 @@ namespace BackedByKaia
                         if (k == "tujuan") s.Tujuan = v;
                         else if (k == "cadangan") s.Cadangan = v;
                         else if (k == "hanyabaru") s.HanyaBaru = v != "0";
+                        else if (k == "mulaiwindows") s.MulaiWindows = v != "0";
                     }
             }
             catch { }
@@ -61,12 +76,27 @@ namespace BackedByKaia
             return s;
         }
 
+        // Daftarkan / hapus dari daftar aplikasi yang ikut jalan saat Windows menyala
+        public void TerapkanMulaiWindows()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                {
+                    if (key == null) return;
+                    if (MulaiWindows) key.SetValue("BackedByKaia", "\"" + Application.ExecutablePath + "\" --tray");
+                    else if (key.GetValue("BackedByKaia") != null) key.DeleteValue("BackedByKaia");
+                }
+            }
+            catch { }
+        }
+
         public void Save()
         {
             try
             {
                 Directory.CreateDirectory(Dir);
-                File.WriteAllLines(FilePath, new[] { "tujuan=" + Tujuan, "cadangan=" + Cadangan, "hanyabaru=" + (HanyaBaru ? "1" : "0") }, Encoding.UTF8);
+                File.WriteAllLines(FilePath, new[] { "tujuan=" + Tujuan, "cadangan=" + Cadangan, "hanyabaru=" + (HanyaBaru ? "1" : "0"), "mulaiwindows=" + (MulaiWindows ? "1" : "0") }, Encoding.UTF8);
             }
             catch { }
         }
@@ -338,7 +368,7 @@ namespace BackedByKaia
             st = s;
             Text = "Pengaturan"; Font = Gaya.F(10f); BackColor = Gaya.Latar;
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
-            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(520, 466);
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(520, 540);
 
             var judul = new Label { Text = "Pengaturan", Font = Gaya.F(18f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(24, 20), BackColor = Gaya.Latar };
             Controls.Add(judul);
@@ -358,11 +388,15 @@ namespace BackedByKaia
             }, delegate { st.Cadangan = ""; st.Save(); Isi(); });
             y += k2.Height + 14;
 
-            var k3 = new Kartu(); k3.SetBounds(20, y, 480, 76); Controls.Add(k3);
+            var k3 = new Kartu(); k3.SetBounds(20, y, 480, 150); Controls.Add(k3);
             var chk = new CheckBox { Text = "Lewati foto yang sudah pernah dicopy", Checked = st.HanyaBaru, AutoSize = true, Location = new Point(18, 14), BackColor = Gaya.Kartu, ForeColor = Gaya.Teks, Font = Gaya.F(10f, FontStyle.Bold, true) };
             chk.CheckedChanged += delegate { st.HanyaBaru = chk.Checked; st.Save(); };
             var ket = new Label { Text = "Berguna kalau kartu tidak diformat setiap ganti customer.", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(36, 42), BackColor = Gaya.Kartu };
             k3.Controls.Add(chk); k3.Controls.Add(ket);
+            var chk2 = new CheckBox { Text = "Jalan otomatis saat Windows menyala", Checked = st.MulaiWindows, AutoSize = true, Location = new Point(18, 84), BackColor = Gaya.Kartu, ForeColor = Gaya.Teks, Font = Gaya.F(10f, FontStyle.Bold, true) };
+            chk2.CheckedChanged += delegate { st.MulaiWindows = chk2.Checked; st.Save(); st.TerapkanMulaiWindows(); };
+            var ket2 = new Label { Text = "Aplikasi menunggu di pojok kanan bawah, muncul saat kartu dicolok.", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(36, 112), BackColor = Gaya.Kartu };
+            k3.Controls.Add(chk2); k3.Controls.Add(ket2);
 
             var ok = new TombolPil { Text = "Selesai", Font = Gaya.F(10.5f, FontStyle.Bold, true) };
             ok.SetBounds(380, ClientSize.Height - 58, 120, 38);
@@ -422,15 +456,23 @@ namespace BackedByKaia
         string lastFolder;
         volatile bool running;
 
-        public MainForm()
+        NotifyIcon tray = new NotifyIcon();
+        bool bolehTampil, keluarSungguhan, sudahInfoTray;
+        HashSet<string> driveDikenal = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        EventWaitHandle sinyal;
+
+        public MainForm() : this(true) { }
+
+        public MainForm(bool tampil)
         {
+            bolehTampil = tampil;
             Text = "Backed by Kaia";
             Font = Gaya.F(10f);
             ForeColor = Gaya.Teks;
             BackColor = Gaya.Latar;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
             DoubleBuffered = true;
             ClientSize = new Size(560, 640);
             AutoScaleMode = AutoScaleMode.Dpi;
@@ -499,12 +541,142 @@ namespace BackedByKaia
 
             IsiSumber();
             UpdatePreview();
+            foreach (var r in DriveSekarang()) driveDikenal.Add(r);
+
+            // --- ikon di pojok kanan bawah (system tray) ---
+            var ikonApp = BuatIkon();
+            Icon = ikonApp;
+            tray.Icon = ikonApp;
+            tray.Text = "Backed by Kaia - menunggu kartu SD";
+            var menuTray = new ContextMenuStrip { Font = Gaya.F(10f), ShowImageMargin = false };
+            menuTray.Items.Add("Buka Backed by Kaia", null, delegate { Munculkan(false); });
+            menuTray.Items.Add("Pengaturan", null, delegate { Munculkan(false); using (var f = new PengaturanForm(settings)) f.ShowDialog(this); });
+            menuTray.Items.Add(new ToolStripSeparator());
+            menuTray.Items.Add("Keluar", null, delegate { Keluar(); });
+            tray.ContextMenuStrip = menuTray;
+            tray.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) Munculkan(false); };
+            tray.BalloonTipClicked += delegate { Munculkan(false); };
+            tray.Visible = true;
+
+            settings.TerapkanMulaiWindows();
+
+            // cadangan kalau pesan "kartu dicolok" dari Windows terlewat
+            var cek = new System.Windows.Forms.Timer { Interval = 2500 };
+            cek.Tick += delegate { CekDriveBaru(); };
+            cek.Start();
+
+            // dipanggil kalau aplikasi dibuka lagi padahal sudah jalan
+            sinyal = new EventWaitHandle(false, EventResetMode.AutoReset, Program.NamaSinyal);
+            var th = new Thread(() => { while (true) { sinyal.WaitOne(); UI(() => Munculkan(false)); } }) { IsBackground = true };
+            th.Start();
+
+            Load += delegate { PosisiPojok(); };
             Shown += delegate { txtNama.Box.Focus(); };
             FormClosing += (s, e) =>
             {
-                if (running && MessageBox.Show("Copy masih berjalan. Yakin mau keluar?", "Backed by Kaia", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                if (!keluarSungguhan && e.CloseReason == CloseReason.UserClosing)
+                {
+                    // tombol X = sembunyikan ke pojok kanan bawah, aplikasi tetap jalan
                     e.Cancel = true;
+                    Hide();
+                    if (!sudahInfoTray)
+                    {
+                        sudahInfoTray = true;
+                        tray.ShowBalloonTip(4000, "Backed by Kaia tetap jalan", "Jendela akan muncul otomatis saat kartu SD dicolok. Klik ikon ini untuk membuka.", ToolTipIcon.Info);
+                    }
+                    return;
+                }
+                if (running && MessageBox.Show("Copy masih berjalan. Yakin mau keluar?", "Backed by Kaia", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                { e.Cancel = true; keluarSungguhan = false; return; }
+                tray.Visible = false;
             };
+        }
+
+        // Mulai tersembunyi (saat jalan bersama Windows) tapi tetap bisa menerima pesan dari Windows
+        protected override void SetVisibleCore(bool value)
+        {
+            if (!bolehTampil)
+            {
+                value = false;
+                if (!IsHandleCreated) CreateHandle();
+            }
+            base.SetVisibleCore(value);
+        }
+
+        void Keluar()
+        {
+            keluarSungguhan = true;
+            Close();
+            if (keluarSungguhan) { tray.Visible = false; Application.Exit(); }
+        }
+
+        void PosisiPojok()
+        {
+            var area = Screen.PrimaryScreen.WorkingArea;
+            Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+        }
+
+        void Munculkan(bool kartuBaru)
+        {
+            bolehTampil = true;
+            if (!Visible) { PosisiPojok(); Show(); }
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            if (kartuBaru && !running)
+            {
+                kartuHasil.Visible = false;
+                txtNama.Box.Clear();
+            }
+            // paksa ke depan
+            TopMost = true; Activate(); BringToFront(); TopMost = false;
+            txtNama.Box.Focus();
+        }
+
+        static List<string> DriveSekarang()
+        {
+            var l = new List<string>();
+            foreach (var d in DriveInfo.GetDrives())
+            {
+                try { if (d.DriveType == DriveType.Removable && d.IsReady) l.Add(d.RootDirectory.FullName); } catch { }
+            }
+            return l;
+        }
+
+        void CekDriveBaru()
+        {
+            var sekarang = DriveSekarang();
+            var baru = sekarang.Where(r => !driveDikenal.Contains(r)).ToList();
+            bool adaYangDicabut = driveDikenal.Any(r => !sekarang.Contains(r, StringComparer.OrdinalIgnoreCase));
+            driveDikenal = new HashSet<string>(sekarang, StringComparer.OrdinalIgnoreCase);
+            if (running) return;
+            if (baru.Count > 0)
+            {
+                IsiSumber();
+                var pilih = sumberList.FirstOrDefault(x => x.Path.Equals(baru[0], StringComparison.OrdinalIgnoreCase));
+                if (pilih != null) { sumber = pilih; TampilSumber(); }
+                Munculkan(true);
+            }
+            else if (adaYangDicabut) IsiSumber();
+        }
+
+        static Icon BuatIkon()
+        {
+            using (var bmp = new Bitmap(32, 32))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    Gaya.Halus(g);
+                    g.Clear(Color.Transparent);
+                    using (var p = Gaya.Bulat(new RectangleF(1, 1, 30, 30), 8)) using (var b = new SolidBrush(Gaya.Aksen)) g.FillPath(b, p);
+                    using (var p = new GraphicsPath())
+                    {
+                        p.AddLine(12, 7, 23, 7); p.AddLine(23, 7, 23, 25); p.AddLine(23, 25, 9, 25); p.AddLine(9, 25, 9, 10); p.CloseFigure();
+                        using (var b = new SolidBrush(Color.White)) g.FillPath(b, p);
+                    }
+                    using (var pen = new Pen(Gaya.Aksen, 1.6f))
+                        for (int i = 0; i < 3; i++) g.DrawLine(pen, 14 + i * 3, 9, 14 + i * 3, 13);
+                }
+                return Icon.FromHandle(bmp.GetHicon());
+            }
         }
 
         // Kartu dicolok / dicabut -> perbarui otomatis
@@ -514,7 +686,7 @@ namespace BackedByKaia
             if (m.Msg == 0x0219 && !running) // WM_DEVICECHANGE
             {
                 var t = new System.Windows.Forms.Timer { Interval = 1200 };
-                t.Tick += delegate { t.Stop(); t.Dispose(); if (!running) IsiSumber(); };
+                t.Tick += delegate { t.Stop(); t.Dispose(); CekDriveBaru(); };
                 t.Start();
             }
         }
@@ -723,7 +895,6 @@ namespace BackedByKaia
 
                 long done = 0;
                 var riwayatBaru = new List<string>();
-                using (var md5 = MD5.Create())
                 {
                     for (int i = 0; i < antre.Count; i++)
                     {
@@ -733,7 +904,7 @@ namespace BackedByKaia
                         bool semuaOk = true;
                         foreach (var t in tujuan)
                         {
-                            string err = SalinDanVerifikasi(f, t, md5);
+                            string err = SalinDanVerifikasi(f, t);
                             if (err != null) { semuaOk = false; gagal.Add(f.Name + " -> " + err); break; }
                         }
                         if (semuaOk) { ok++; riwayatBaru.Add(Kunci(f)); }
@@ -803,13 +974,16 @@ namespace BackedByKaia
             try { Directory.CreateDirectory(Path.GetDirectoryName(Settings.HistoryPath)); File.AppendAllLines(Settings.HistoryPath, baru); } catch { }
         }
 
-        static byte[] Hash(string path, HashAlgorithm h)
+        // Selalu pakai objek MD5 baru: di .NET Framework objek MD5 tidak bisa dipakai ulang
+        // setelah selesai menghitung ("Hash not valid for use in specified state").
+        static byte[] Hash(string path)
         {
+            using (var h = MD5.Create())
             using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20)) return h.ComputeHash(s);
         }
 
         // Kembalikan null kalau sukses, atau pesan error. Kartu hanya dibuka untuk DIBACA.
-        static string SalinDanVerifikasi(FileInfo f, string folderTujuan, HashAlgorithm md5)
+        static string SalinDanVerifikasi(FileInfo f, string folderTujuan)
         {
             string dest = Path.Combine(folderTujuan, f.Name);
             byte[] hSrc = null;
@@ -819,8 +993,8 @@ namespace BackedByKaia
                 var ada = new FileInfo(dest);
                 if (ada.Length == f.Length)
                 {
-                    if (hSrc == null) hSrc = Hash(f.FullName, md5);
-                    if (hSrc.SequenceEqual(Hash(dest, md5))) return null; // sudah ada, identik
+                    if (hSrc == null) hSrc = Hash(f.FullName);
+                    if (hSrc.SequenceEqual(Hash(dest))) return null; // sudah ada, identik
                 }
                 dest = Path.Combine(folderTujuan, Path.GetFileNameWithoutExtension(f.Name) + "_" + (n++) + f.Extension);
             }
@@ -830,8 +1004,9 @@ namespace BackedByKaia
                 try
                 {
                     string tmp = dest + ".copying";
-                    md5.Initialize();
+                    byte[] hBaca;
                     var buf = new byte[1 << 20];
+                    using (var md5 = MD5.Create())
                     using (var input = new FileStream(f.FullName, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20))
                     using (var output = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 20))
                     {
@@ -843,9 +1018,9 @@ namespace BackedByKaia
                         }
                         md5.TransformFinalBlock(buf, 0, 0);
                         output.Flush(true);
+                        hBaca = md5.Hash;
                     }
-                    byte[] hBaca = md5.Hash;
-                    byte[] hTulis = Hash(tmp, md5);
+                    byte[] hTulis = Hash(tmp);
                     if (!hBaca.SequenceEqual(hTulis) || new FileInfo(tmp).Length != f.Length)
                     {
                         File.Delete(tmp);
