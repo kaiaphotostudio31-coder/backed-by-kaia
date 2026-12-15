@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -12,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Backed by Kaia")]
 [assembly: System.Reflection.AssemblyProduct("Backed by Kaia")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
 
 namespace BackedByKaia
 {
@@ -72,116 +74,432 @@ namespace BackedByKaia
 
     class SourceItem
     {
-        public string Path; public string Label;
-        public override string ToString() { return Label; }
+        public string Path; public string Judul; public string Ket;
     }
 
+    // ======================= gaya tampilan =======================
+    static class Gaya
+    {
+        public static readonly Color Latar = Color.FromArgb(245, 245, 247);
+        public static readonly Color Kartu = Color.White;
+        public static readonly Color Garis = Color.FromArgb(229, 229, 234);
+        public static readonly Color Teks = Color.FromArgb(29, 29, 31);
+        public static readonly Color Teks2 = Color.FromArgb(110, 110, 115);
+        public static readonly Color Aksen = Color.FromArgb(0, 122, 255);
+        public static readonly Color AksenGelap = Color.FromArgb(0, 100, 215);
+        public static readonly Color Isian = Color.FromArgb(242, 242, 247);
+        public static readonly Color Hijau = Color.FromArgb(52, 199, 89);
+        public static readonly Color Oranye = Color.FromArgb(255, 149, 0);
+        public static readonly Color Merah = Color.FromArgb(255, 59, 48);
+
+        static string family;
+        public static Font F(float size, FontStyle st = FontStyle.Regular, bool display = false)
+        {
+            if (family == null)
+            {
+                var names = new HashSet<string>(FontFamily.Families.Select(f => f.Name));
+                family = names.Contains("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+            }
+            string fam = family;
+            if (display && st == FontStyle.Bold)
+            {
+                // Semibold terasa lebih "Apple" daripada Bold biasa
+                var names = new HashSet<string>(FontFamily.Families.Select(f => f.Name));
+                if (names.Contains("Segoe UI Variable Display Semib")) { fam = "Segoe UI Variable Display Semib"; st = FontStyle.Regular; }
+                else if (names.Contains("Segoe UI Semibold")) { fam = "Segoe UI Semibold"; st = FontStyle.Regular; }
+            }
+            return new Font(fam, size, st);
+        }
+
+        public static GraphicsPath Bulat(RectangleF r, float rad)
+        {
+            var p = new GraphicsPath();
+            float d = Math.Min(rad * 2, Math.Min(r.Width, r.Height));
+            if (d <= 0) { p.AddRectangle(r); return p; }
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void Halus(Graphics g)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+        }
+    }
+
+    // Kartu putih bersudut membulat dengan bayangan halus
+    class Kartu : Panel
+    {
+        public Color Warna = Gaya.Kartu;
+        public float Radius = 14;
+        public Kartu() { DoubleBuffered = true; BackColor = Gaya.Kartu; Padding = new Padding(18); }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Latar);
+            var r = new RectangleF(1, 1, Width - 3, Height - 4);
+            using (var sh = Gaya.Bulat(new RectangleF(r.X, r.Y + 2, r.Width, r.Height), Radius))
+            using (var b = new SolidBrush(Color.FromArgb(14, 0, 0, 0))) g.FillPath(b, sh);
+            using (var p = Gaya.Bulat(r, Radius))
+            {
+                using (var b = new SolidBrush(Warna)) g.FillPath(b, p);
+                using (var pen = new Pen(Color.FromArgb(10, 0, 0, 0))) g.DrawPath(pen, p);
+            }
+        }
+    }
+
+    // Tombol bentuk pil
+    class TombolPil : Control
+    {
+        public Color Isi = Gaya.Aksen, IsiHover = Gaya.AksenGelap, Tulisan = Color.White;
+        bool hover, tekan;
+        public TombolPil()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            Cursor = Cursors.Hand; BackColor = Color.Transparent;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; tekan = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { tekan = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { tekan = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Latar);
+            Color c = !Enabled ? Color.FromArgb(Isi.A, Blend(Isi, Color.White, 0.45f)) : (tekan ? Blend(IsiHover, Color.Black, 0.1f) : hover ? IsiHover : Isi);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var p = Gaya.Bulat(r, Height / 2f)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, Enabled ? Tulisan : Color.FromArgb(235, Tulisan),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+        public static Color Blend(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+    }
+
+    // Tombol teks (seperti tautan)
+    class TombolTeks : Label
+    {
+        public TombolTeks() { ForeColor = Gaya.Aksen; Cursor = Cursors.Hand; AutoSize = true; BackColor = Color.Transparent; }
+        protected override void OnMouseEnter(EventArgs e) { ForeColor = Gaya.AksenGelap; base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { ForeColor = Gaya.Aksen; base.OnMouseLeave(e); }
+    }
+
+    // Pilihan segmen (Pas Foto | Self Photo)
+    class Segmen : Control
+    {
+        public string[] Pilihan = new string[0];
+        int idx;
+        public event EventHandler Berubah;
+        public int Index { get { return idx; } set { if (idx != value) { idx = value; Invalidate(); if (Berubah != null) Berubah(this, EventArgs.Empty); } } }
+        public Segmen()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand; TabStop = true;
+        }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (Pilihan.Length > 0) Index = Math.Max(0, Math.Min(Pilihan.Length - 1, e.X * Pilihan.Length / Math.Max(1, Width)));
+            Focus(); base.OnMouseDown(e);
+        }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Left) Index = Math.Max(0, idx - 1);
+            if (e.KeyCode == Keys.Right) Index = Math.Min(Pilihan.Length - 1, idx + 1);
+            base.OnKeyDown(e);
+        }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Kartu);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+            using (var p = Gaya.Bulat(r, 10)) using (var b = new SolidBrush(Color.FromArgb(232, 232, 237))) g.FillPath(b, p);
+            if (Pilihan.Length == 0) return;
+            float w = (Width - 6f) / Pilihan.Length;
+            var sel = new RectangleF(3 + idx * w, 3, w, Height - 7);
+            using (var sh = Gaya.Bulat(new RectangleF(sel.X, sel.Y + 1, sel.Width, sel.Height), 8)) using (var b = new SolidBrush(Color.FromArgb(22, 0, 0, 0))) g.FillPath(b, sh);
+            using (var p = Gaya.Bulat(sel, 8)) using (var b = new SolidBrush(Color.White)) g.FillPath(b, p);
+            for (int i = 0; i < Pilihan.Length; i++)
+            {
+                var cr = new Rectangle((int)(3 + i * w), 0, (int)w, Height);
+                var col = !Enabled ? Gaya.Teks2 : (i == idx ? Gaya.Teks : Gaya.Teks2);
+                using (var f = Gaya.F(Font.Size, i == idx ? FontStyle.Bold : FontStyle.Regular, true))
+                    TextRenderer.DrawText(g, Pilihan[i], f, cr, col, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+        }
+    }
+
+    // Kotak isian membulat berwarna abu-abu muda
+    class Isian : Panel
+    {
+        public readonly TextBox Box = new TextBox();
+        bool fokus;
+        public Isian()
+        {
+            DoubleBuffered = true; BackColor = Gaya.Isian; Padding = new Padding(14, 0, 14, 0);
+            Box.BorderStyle = BorderStyle.None; Box.BackColor = Gaya.Isian; Box.ForeColor = Gaya.Teks;
+            Controls.Add(Box);
+            Box.GotFocus += delegate { fokus = true; Invalidate(); };
+            Box.LostFocus += delegate { fokus = false; Invalidate(); };
+            Cursor = Cursors.IBeam;
+            Click += delegate { Box.Focus(); };
+        }
+        protected override void OnLayout(LayoutEventArgs e)
+        {
+            base.OnLayout(e);
+            Box.Font = Font;
+            Box.SetBounds(Padding.Left, (Height - Box.PreferredHeight) / 2 + 1, Width - Padding.Horizontal, Box.PreferredHeight);
+        }
+        protected override void OnPaintBackground(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Kartu);
+            var r = new RectangleF(1.5f, 1.5f, Width - 3.5f, Height - 3.5f);
+            using (var p = Gaya.Bulat(r, 10))
+            {
+                using (var b = new SolidBrush(Gaya.Isian)) g.FillPath(b, p);
+                if (fokus) using (var pen = new Pen(Color.FromArgb(150, Gaya.Aksen), 2f)) g.DrawPath(pen, p);
+            }
+        }
+    }
+
+    // Progress bar tipis membulat
+    class Progres : Control
+    {
+        int val;
+        public Color Warna = Gaya.Aksen;
+        public int Value { get { return val; } set { val = Math.Max(0, Math.Min(100, value)); Invalidate(); } }
+        public Progres() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Latar);
+            var r = new RectangleF(0, 0, Width - 1, Height - 1);
+            using (var p = Gaya.Bulat(r, Height / 2f)) using (var b = new SolidBrush(Color.FromArgb(226, 226, 231))) g.FillPath(b, p);
+            if (val > 0)
+            {
+                var f = new RectangleF(0, 0, Math.Max(Height, (Width - 1) * val / 100f), Height - 1);
+                using (var p = Gaya.Bulat(f, Height / 2f)) using (var b = new SolidBrush(Warna)) g.FillPath(b, p);
+            }
+        }
+    }
+
+    // Lingkaran ikon (✓ / ! / kartu)
+    class Ikon : Control
+    {
+        public Color Warna = Gaya.Aksen; public string Jenis = "kartu";
+        public Ikon() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Kartu);
+            float s = Math.Min(Width, Height) - 1;
+            if (Jenis == "kartu")
+            {
+                using (var p = Gaya.Bulat(new RectangleF(0, 0, s, s), s * 0.26f)) using (var b = new SolidBrush(Color.FromArgb(28, Warna))) g.FillPath(b, p);
+                // gambar kartu SD sederhana
+                float w = s * 0.42f, h = s * 0.52f, x = (s - w) / 2, y = (s - h) / 2, cut = w * 0.3f;
+                using (var p = new GraphicsPath())
+                {
+                    p.AddLine(x + cut, y, x + w, y); p.AddLine(x + w, y, x + w, y + h); p.AddLine(x + w, y + h, x, y + h);
+                    p.AddLine(x, y + h, x, y + cut); p.CloseFigure();
+                    using (var b = new SolidBrush(Warna)) g.FillPath(b, p);
+                }
+                using (var pen = new Pen(Color.White, Math.Max(1.2f, s * 0.035f)))
+                    for (int i = 0; i < 3; i++) { float lx = x + w * 0.38f + i * w * 0.2f; g.DrawLine(pen, lx, y + h * 0.12f, lx, y + h * 0.32f); }
+                return;
+            }
+            using (var b = new SolidBrush(Warna)) g.FillEllipse(b, 0, 0, s, s);
+            using (var pen = new Pen(Color.White, s * 0.1f) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                if (Jenis == "ok") g.DrawLines(pen, new[] { new PointF(s * 0.28f, s * 0.52f), new PointF(s * 0.44f, s * 0.67f), new PointF(s * 0.72f, s * 0.36f) });
+                else { g.DrawLine(pen, s / 2, s * 0.27f, s / 2, s * 0.55f); g.DrawLine(pen, s / 2, s * 0.72f, s / 2, s * 0.73f); }
+            }
+        }
+    }
+
+    // ======================= jendela pengaturan =======================
+    class PengaturanForm : Form
+    {
+        readonly Settings st;
+        Label lblTujuan = new Label(), lblCadangan = new Label();
+        public PengaturanForm(Settings s)
+        {
+            st = s;
+            Text = "Pengaturan"; Font = Gaya.F(10f); BackColor = Gaya.Latar;
+            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false; ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent; ClientSize = new Size(520, 466);
+
+            var judul = new Label { Text = "Pengaturan", Font = Gaya.F(18f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(24, 20), BackColor = Gaya.Latar };
+            Controls.Add(judul);
+
+            int y = 72;
+            var k1 = Bagian("Simpan foto ke", "Semua folder customer dibuat di sini.", lblTujuan, "Ganti…", y, delegate
+            {
+                var p = MainForm.PilihFolder(this, "Pilih folder utama untuk menyimpan backup", st.Tujuan);
+                if (p != null) { st.Tujuan = p; st.Save(); Isi(); }
+            }, null);
+            y += k1.Height + 14;
+
+            var k2 = Bagian("Backup kedua", "Opsional. Misalnya hardisk eksternal.", lblCadangan, "Pilih…", y, delegate
+            {
+                var p = MainForm.PilihFolder(this, "Pilih folder backup kedua", st.Cadangan);
+                if (p != null) { st.Cadangan = p; st.Save(); Isi(); }
+            }, delegate { st.Cadangan = ""; st.Save(); Isi(); });
+            y += k2.Height + 14;
+
+            var k3 = new Kartu(); k3.SetBounds(20, y, 480, 76); Controls.Add(k3);
+            var chk = new CheckBox { Text = "Lewati foto yang sudah pernah dicopy", Checked = st.HanyaBaru, AutoSize = true, Location = new Point(18, 14), BackColor = Gaya.Kartu, ForeColor = Gaya.Teks, Font = Gaya.F(10f, FontStyle.Bold, true) };
+            chk.CheckedChanged += delegate { st.HanyaBaru = chk.Checked; st.Save(); };
+            var ket = new Label { Text = "Berguna kalau kartu tidak diformat setiap ganti customer.", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(36, 42), BackColor = Gaya.Kartu };
+            k3.Controls.Add(chk); k3.Controls.Add(ket);
+
+            var ok = new TombolPil { Text = "Selesai", Font = Gaya.F(10.5f, FontStyle.Bold, true) };
+            ok.SetBounds(380, ClientSize.Height - 58, 120, 38);
+            ok.Click += delegate { Close(); };
+            Controls.Add(ok);
+            Isi();
+        }
+
+        Kartu Bagian(string judul, string ket, Label nilai, string tombol, int y, EventHandler klik, EventHandler matikan)
+        {
+            var k = new Kartu(); k.SetBounds(20, y, 480, 104); Controls.Add(k);
+            k.Controls.Add(new Label { Text = judul, Font = Gaya.F(10.5f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(18, 14), BackColor = Gaya.Kartu });
+            k.Controls.Add(new Label { Text = ket, ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(18, 38), BackColor = Gaya.Kartu });
+            nilai.SetBounds(18, 66, 300, 22); nilai.AutoEllipsis = true; nilai.ForeColor = Gaya.Teks; nilai.BackColor = Gaya.Kartu;
+            k.Controls.Add(nilai);
+            var t = new TombolTeks { Text = tombol, Font = Gaya.F(10f, FontStyle.Bold, true), BackColor = Gaya.Kartu };
+            t.Click += klik; k.Controls.Add(t);
+            t.Location = new Point(k.Width - 18 - t.PreferredWidth, 66);
+            if (matikan != null)
+            {
+                var m = new TombolTeks { Text = "Matikan", BackColor = Gaya.Kartu, ForeColor = Gaya.Merah };
+                m.MouseEnter += delegate { m.ForeColor = Gaya.Merah; }; m.MouseLeave += delegate { m.ForeColor = Gaya.Merah; };
+                m.Click += matikan; k.Controls.Add(m);
+                m.Location = new Point(t.Left - 16 - m.PreferredWidth, 66);
+                nilai.Width = m.Left - 30;
+            }
+            return k;
+        }
+
+        void Isi()
+        {
+            lblTujuan.Text = st.Tujuan;
+            lblCadangan.Text = st.Cadangan == "" ? "Tidak dipakai" : st.Cadangan;
+            lblCadangan.ForeColor = st.Cadangan == "" ? Gaya.Teks2 : Gaya.Teks;
+        }
+    }
+
+    // ======================= jendela utama =======================
     class MainForm : Form
     {
         Settings settings = Settings.Load();
-        ComboBox cboSumber = new ComboBox();
-        RadioButton rbPas = new RadioButton(), rbSelf = new RadioButton();
-        TextBox txtNama = new TextBox();
+        List<SourceItem> sumberList = new List<SourceItem>();
+        SourceItem sumber;
+
+        Kartu kartuSumber = new Kartu(), kartuForm = new Kartu(), kartuHasil = new Kartu();
+        Ikon ikonSumber = new Ikon(), ikonHasil = new Ikon();
+        Label lblSumber = new Label(), lblSumberKet = new Label();
+        TombolTeks btnGantiSumber = new TombolTeks();
+        Segmen segJenis = new Segmen();
+        Isian txtNama = new Isian();
         Label lblPreview = new Label();
-        TextBox txtTujuan = new TextBox(), txtCadangan = new TextBox();
-        CheckBox chkBaru = new CheckBox();
-        Button btnMulai = new Button(), btnBuka = new Button();
-        ProgressBar bar = new ProgressBar();
+        TombolPil btnMulai = new TombolPil();
+        Progres bar = new Progres();
         Label lblStatus = new Label();
-        Panel pnlHasil = new Panel();
-        Label lblHasil = new Label();
+        Label lblHasil = new Label(), lblHasilKet = new Label();
+        TombolTeks btnBuka = new TombolTeks();
         string lastFolder;
         volatile bool running;
 
-        static readonly Font FBase = new Font("Segoe UI", 10.5f);
-        static readonly Font FBold = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-
         public MainForm()
         {
-            Text = "Backed by Kaia - Backup SD Card";
-            Font = FBase;
+            Text = "Backed by Kaia";
+            Font = Gaya.F(10f);
+            ForeColor = Gaya.Teks;
+            BackColor = Gaya.Latar;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(640, 610);
-            BackColor = Color.White;
+            DoubleBuffered = true;
+            ClientSize = new Size(560, 640);
+            AutoScaleMode = AutoScaleMode.Dpi;
 
-            int x = 20, w = 600, y = 15;
+            const int X = 24, W = 512;
 
-            var judul = new Label { Text = "Backup SD Card", Font = new Font("Segoe UI", 16f, FontStyle.Bold), AutoSize = true, Location = new Point(x, y) };
-            Controls.Add(judul); y += 45;
+            // --- judul ---
+            var judul = new Label { Text = "Backup Kartu SD", Font = Gaya.F(22f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(X - 2, 22), BackColor = Gaya.Latar };
+            var sub = new Label { Text = DateTime.Today.ToString("dddd, d MMMM yyyy", new System.Globalization.CultureInfo("id-ID")), ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(X, 64), BackColor = Gaya.Latar };
+            var gear = new TombolPil { Text = "⚙  Pengaturan", Isi = Color.FromArgb(232, 232, 237), IsiHover = Color.FromArgb(220, 220, 226), Tulisan = Gaya.Teks, Font = Gaya.F(9.5f) };
+            gear.SetBounds(X + W - 132, 30, 132, 32);
+            gear.Click += delegate { using (var f = new PengaturanForm(settings)) f.ShowDialog(this); };
+            Controls.Add(judul); Controls.Add(sub); Controls.Add(gear);
 
-            Controls.Add(Lbl("1. Kartu SD", x, y)); y += 25;
-            cboSumber.DropDownStyle = ComboBoxStyle.DropDownList;
-            cboSumber.SetBounds(x, y, 400, 28);
-            Controls.Add(cboSumber);
-            var btnRefresh = Btn("Cari ulang", x + 410, y - 1, 90, 30);
-            btnRefresh.Click += delegate { IsiSumber(); };
-            var btnFolder = Btn("Folder lain...", x + 505, y - 1, 95, 30);
-            btnFolder.Click += delegate { PilihSumberManual(); };
-            y += 45;
+            // --- kartu sumber ---
+            kartuSumber.SetBounds(X, 100, W, 78);
+            ikonSumber.SetBounds(18, 17, 44, 44); ikonSumber.BackColor = Gaya.Kartu;
+            lblSumber.SetBounds(76, 16, 330, 24); lblSumber.Font = Gaya.F(11.5f, FontStyle.Bold, true); lblSumber.AutoEllipsis = true; lblSumber.BackColor = Gaya.Kartu;
+            lblSumberKet.SetBounds(76, 40, 330, 22); lblSumberKet.ForeColor = Gaya.Teks2; lblSumberKet.AutoEllipsis = true; lblSumberKet.BackColor = Gaya.Kartu;
+            btnGantiSumber.Text = "Ganti"; btnGantiSumber.Font = Gaya.F(10f, FontStyle.Bold, true); btnGantiSumber.BackColor = Gaya.Kartu;
+            btnGantiSumber.Click += delegate { MenuSumber(); };
+            kartuSumber.Controls.AddRange(new Control[] { ikonSumber, lblSumber, lblSumberKet, btnGantiSumber });
+            btnGantiSumber.Location = new Point(W - 18 - btnGantiSumber.PreferredWidth, 28);
+            Controls.Add(kartuSumber);
 
-            Controls.Add(Lbl("2. Jenis foto", x, y)); y += 25;
-            rbPas.Text = "Pas Foto"; rbPas.AutoSize = true; rbPas.Location = new Point(x, y); rbPas.Checked = true;
-            rbSelf.Text = "Self Photo"; rbSelf.AutoSize = true; rbSelf.Location = new Point(x + 150, y);
-            rbPas.CheckedChanged += delegate { UpdatePreview(); };
-            rbSelf.CheckedChanged += delegate { UpdatePreview(); };
-            Controls.Add(rbPas); Controls.Add(rbSelf); y += 40;
+            // --- kartu isian ---
+            kartuForm.SetBounds(X, 194, W, 250);
+            var l1 = new Label { Text = "Jenis foto", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(20, 18), BackColor = Gaya.Kartu };
+            segJenis.Pilihan = new[] { "Pas Foto", "Self Photo" };
+            segJenis.Font = Gaya.F(10.5f);
+            segJenis.SetBounds(18, 42, W - 36, 40);
+            segJenis.Berubah += delegate { UpdatePreview(); };
+            var l2 = new Label { Text = "Nama customer", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(20, 98), BackColor = Gaya.Kartu };
+            txtNama.Font = Gaya.F(12f);
+            txtNama.SetBounds(18, 122, W - 36, 44);
+            txtNama.Box.TextChanged += delegate { UpdatePreview(); };
+            txtNama.Box.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Mulai(); } };
+            var garis = new Panel { BackColor = Gaya.Garis }; garis.SetBounds(20, 184, W - 40, 1);
+            var l3 = new Label { Text = "Nama folder", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(20, 196), BackColor = Gaya.Kartu };
+            lblPreview.SetBounds(20, 216, W - 40, 24); lblPreview.Font = Gaya.F(11f, FontStyle.Bold, true); lblPreview.AutoEllipsis = true; lblPreview.BackColor = Gaya.Kartu;
+            kartuForm.Controls.AddRange(new Control[] { l1, segJenis, l2, txtNama, garis, l3, lblPreview });
+            Controls.Add(kartuForm);
 
-            Controls.Add(Lbl("3. Nama customer", x, y)); y += 25;
-            txtNama.SetBounds(x, y, w, 28);
-            txtNama.TextChanged += delegate { UpdatePreview(); };
-            txtNama.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Mulai(); } };
-            Controls.Add(txtNama); y += 35;
-
-            lblPreview.SetBounds(x, y, w, 25);
-            lblPreview.ForeColor = Color.FromArgb(40, 90, 160);
-            lblPreview.Font = FBold;
-            Controls.Add(lblPreview); y += 35;
-
-            Controls.Add(Lbl("Simpan ke folder", x, y)); y += 25;
-            txtTujuan.SetBounds(x, y, 500, 28); txtTujuan.ReadOnly = true; txtTujuan.Text = settings.Tujuan;
-            Controls.Add(txtTujuan);
-            var btnT = Btn("Ganti...", x + 510, y - 1, 90, 30);
-            btnT.Click += delegate { var p = PilihFolder("Pilih folder utama untuk menyimpan backup", settings.Tujuan); if (p != null) { settings.Tujuan = p; txtTujuan.Text = p; settings.Save(); UpdatePreview(); } };
-            y += 40;
-
-            Controls.Add(Lbl("Backup kedua (opsional, misal hardisk eksternal)", x, y)); y += 25;
-            txtCadangan.SetBounds(x, y, 410, 28); txtCadangan.ReadOnly = true; txtCadangan.Text = settings.Cadangan == "" ? "(tidak dipakai)" : settings.Cadangan;
-            Controls.Add(txtCadangan);
-            var btnC = Btn("Pilih...", x + 420, y - 1, 85, 30);
-            btnC.Click += delegate { var p = PilihFolder("Pilih folder backup kedua", settings.Cadangan); if (p != null) { settings.Cadangan = p; txtCadangan.Text = p; settings.Save(); } };
-            var btnCx = Btn("Matikan", x + 510, y - 1, 90, 30);
-            btnCx.Click += delegate { settings.Cadangan = ""; txtCadangan.Text = "(tidak dipakai)"; settings.Save(); };
-            y += 40;
-
-            chkBaru.Text = "Lewati foto yang sudah pernah dicopy sebelumnya (kartu belum diformat)";
-            chkBaru.AutoSize = true; chkBaru.Location = new Point(x, y); chkBaru.Checked = settings.HanyaBaru;
-            chkBaru.CheckedChanged += delegate { settings.HanyaBaru = chkBaru.Checked; settings.Save(); };
-            Controls.Add(chkBaru); y += 35;
-
-            btnMulai.Text = "MULAI COPY";
-            btnMulai.Font = new Font("Segoe UI", 13f, FontStyle.Bold);
-            btnMulai.SetBounds(x, y, w, 50);
-            btnMulai.BackColor = Color.FromArgb(40, 90, 160); btnMulai.ForeColor = Color.White;
-            btnMulai.FlatStyle = FlatStyle.Flat; btnMulai.FlatAppearance.BorderSize = 0;
+            // --- tombol mulai ---
+            btnMulai.Text = "Mulai Copy";
+            btnMulai.Font = Gaya.F(12.5f, FontStyle.Bold, true);
+            btnMulai.SetBounds(X, 464, W, 50);
             btnMulai.Click += delegate { Mulai(); };
-            Controls.Add(btnMulai); y += 60;
+            Controls.Add(btnMulai);
 
-            bar.SetBounds(x, y, w, 20); Controls.Add(bar); y += 25;
-            lblStatus.SetBounds(x, y, w, 22); lblStatus.ForeColor = Color.DimGray; Controls.Add(lblStatus); y += 25;
+            // --- progres ---
+            bar.SetBounds(X + 4, 532, W - 8, 6); bar.Visible = false; Controls.Add(bar);
+            lblStatus.SetBounds(X, 546, W, 22); lblStatus.ForeColor = Gaya.Teks2; lblStatus.TextAlign = ContentAlignment.MiddleCenter;
+            lblStatus.AutoEllipsis = true; lblStatus.BackColor = Gaya.Latar; Controls.Add(lblStatus);
 
-            pnlHasil.SetBounds(x, y, w, 70); pnlHasil.Visible = false;
-            lblHasil.SetBounds(10, 5, 440, 60); lblHasil.Font = FBold; lblHasil.ForeColor = Color.White;
-            lblHasil.TextAlign = ContentAlignment.MiddleLeft;
-            btnBuka.Text = "Buka folder"; btnBuka.SetBounds(460, 17, 130, 36); btnBuka.BackColor = Color.White; btnBuka.UseVisualStyleBackColor = false;
+            // --- hasil ---
+            kartuHasil.SetBounds(X, 530, W, 92); kartuHasil.Visible = false;
+            ikonHasil.SetBounds(18, 24, 40, 40); ikonHasil.BackColor = Gaya.Kartu;
+            lblHasil.SetBounds(72, 16, 330, 26); lblHasil.Font = Gaya.F(12f, FontStyle.Bold, true); lblHasil.AutoEllipsis = true; lblHasil.BackColor = Gaya.Kartu;
+            lblHasilKet.SetBounds(72, 42, 340, 42); lblHasilKet.ForeColor = Gaya.Teks2; lblHasilKet.BackColor = Gaya.Kartu;
+            btnBuka.Text = "Buka folder"; btnBuka.Font = Gaya.F(10f, FontStyle.Bold, true); btnBuka.BackColor = Gaya.Kartu;
             btnBuka.Click += delegate { if (lastFolder != null && Directory.Exists(lastFolder)) System.Diagnostics.Process.Start("explorer.exe", "\"" + lastFolder + "\""); };
-            pnlHasil.Controls.Add(lblHasil); pnlHasil.Controls.Add(btnBuka);
-            Controls.Add(pnlHasil);
+            kartuHasil.Controls.AddRange(new Control[] { ikonHasil, lblHasil, lblHasilKet, btnBuka });
+            btnBuka.Location = new Point(W - 18 - btnBuka.PreferredWidth, 34);
+            Controls.Add(kartuHasil);
 
             IsiSumber();
             UpdatePreview();
-            Shown += delegate { txtNama.Focus(); };
+            Shown += delegate { txtNama.Box.Focus(); };
             FormClosing += (s, e) =>
             {
                 if (running && MessageBox.Show("Copy masih berjalan. Yakin mau keluar?", "Backed by Kaia", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -189,21 +507,32 @@ namespace BackedByKaia
             };
         }
 
-        Label Lbl(string t, int x, int y) { return new Label { Text = t, Font = FBold, AutoSize = true, Location = new Point(x, y) }; }
-        Button Btn(string t, int x, int y, int w, int h) { var b = new Button { Text = t }; b.SetBounds(x, y, w, h); Controls.Add(b); return b; }
+        // Kartu dicolok / dicabut -> perbarui otomatis
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x0219 && !running) // WM_DEVICECHANGE
+            {
+                var t = new System.Windows.Forms.Timer { Interval = 1200 };
+                t.Tick += delegate { t.Stop(); t.Dispose(); if (!running) IsiSumber(); };
+                t.Start();
+            }
+        }
 
-        string PilihFolder(string desc, string start)
+        public static string PilihFolder(IWin32Window owner, string desc, string start)
         {
             using (var d = new FolderBrowserDialog { Description = desc, ShowNewFolderButton = true })
             {
                 if (!string.IsNullOrEmpty(start) && Directory.Exists(start)) d.SelectedPath = start;
-                return d.ShowDialog(this) == DialogResult.OK ? d.SelectedPath : null;
+                return d.ShowDialog(owner) == DialogResult.OK ? d.SelectedPath : null;
             }
         }
 
         void IsiSumber()
         {
-            cboSumber.Items.Clear();
+            string sebelum = sumber != null ? sumber.Path : null;
+            bool manual = sumber != null && sumberList.Contains(sumber) && sumber.Ket == "Folder dipilih manual";
+            sumberList.Clear();
             SourceItem pilih = null;
             foreach (var d in DriveInfo.GetDrives())
             {
@@ -212,28 +541,61 @@ namespace BackedByKaia
                     if (d.DriveType != DriveType.Removable || !d.IsReady) continue;
                     string root = d.RootDirectory.FullName;
                     bool dcim = Directory.Exists(Path.Combine(root, "DCIM"));
-                    var it = new SourceItem { Path = root, Label = root.TrimEnd('\\') + "  " + (string.IsNullOrEmpty(d.VolumeLabel) ? "Kartu SD" : d.VolumeLabel) + (dcim ? "  (ada foto kamera)" : "") };
-                    cboSumber.Items.Add(it);
-                    if (dcim && pilih == null) pilih = it;
+                    var it = new SourceItem
+                    {
+                        Path = root,
+                        Judul = (string.IsNullOrEmpty(d.VolumeLabel) ? "Kartu SD" : d.VolumeLabel) + "  (" + root.TrimEnd('\\') + ")",
+                        Ket = (dcim ? "Ada foto kamera" : "Tidak ada folder DCIM") + " · terisi " + GB(d.TotalSize - d.TotalFreeSpace)
+                    };
+                    sumberList.Add(it);
+                    if (root == sebelum) pilih = it;
+                    else if (dcim && pilih == null) pilih = it;
                 }
                 catch { }
             }
-            if (cboSumber.Items.Count == 0)
-            {
-                lblStatus.Text = "Kartu SD tidak ditemukan. Colok kartunya lalu klik \"Cari ulang\".";
-                return;
-            }
-            cboSumber.SelectedItem = pilih ?? cboSumber.Items[0];
-            lblStatus.Text = "";
+            if (manual && Directory.Exists(sebelum)) { var it = new SourceItem { Path = sebelum, Judul = Path.GetFileName(sebelum.TrimEnd('\\')), Ket = "Folder dipilih manual" }; sumberList.Add(it); pilih = it; }
+            sumber = pilih ?? sumberList.FirstOrDefault();
+            TampilSumber();
         }
 
-        void PilihSumberManual()
+        void TampilSumber()
         {
-            var p = PilihFolder("Pilih folder sumber foto", null);
-            if (p == null) return;
-            var it = new SourceItem { Path = p, Label = p };
-            cboSumber.Items.Add(it);
-            cboSumber.SelectedItem = it;
+            if (sumber == null)
+            {
+                lblSumber.Text = "Colok kartu SD";
+                lblSumberKet.Text = "Kartu akan terdeteksi otomatis";
+                ikonSumber.Warna = Gaya.Teks2; btnGantiSumber.Text = "Pilih";
+            }
+            else
+            {
+                lblSumber.Text = sumber.Judul; lblSumberKet.Text = sumber.Ket;
+                ikonSumber.Warna = Gaya.Aksen; btnGantiSumber.Text = "Ganti";
+            }
+            btnGantiSumber.Left = kartuSumber.Width - 18 - btnGantiSumber.PreferredWidth;
+            ikonSumber.Invalidate();
+        }
+
+        void MenuSumber()
+        {
+            var menu = new ContextMenuStrip { Font = Font, ShowImageMargin = false };
+            foreach (var s in sumberList)
+            {
+                var it = s;
+                var mi = new ToolStripMenuItem(it.Judul) { Checked = it == sumber };
+                mi.Click += delegate { sumber = it; TampilSumber(); };
+                menu.Items.Add(mi);
+            }
+            if (sumberList.Count > 0) menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Cari ulang kartu", null, delegate { IsiSumber(); });
+            menu.Items.Add("Pilih folder lain…", null, delegate
+            {
+                var p = PilihFolder(this, "Pilih folder sumber foto", null);
+                if (p == null) return;
+                var it = new SourceItem { Path = p, Judul = Path.GetFileName(p.TrimEnd('\\')), Ket = "Folder dipilih manual" };
+                if (it.Judul == "") it.Judul = p;
+                sumberList.Add(it); sumber = it; TampilSumber();
+            });
+            menu.Show(btnGantiSumber, new Point(0, btnGantiSumber.Height + 4));
         }
 
         static string Bersihkan(string s)
@@ -241,36 +603,36 @@ namespace BackedByKaia
             var bad = Path.GetInvalidFileNameChars();
             var sb = new StringBuilder();
             foreach (char c in s.Trim()) if (Array.IndexOf(bad, c) < 0) sb.Append(c);
-            string r = System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim().TrimEnd('.');
-            return r;
+            return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim().TrimEnd('.');
         }
 
         string NamaFolder()
         {
-            string nama = Bersihkan(txtNama.Text);
+            string nama = Bersihkan(txtNama.Box.Text);
             if (nama == "") return null;
-            return DateTime.Today.ToString("yyyyMMdd") + " " + (rbSelf.Checked ? "Self Photo" : "Pas Foto") + " " + nama;
+            return DateTime.Today.ToString("yyyyMMdd") + " " + segJenis.Pilihan[segJenis.Index] + " " + nama;
         }
 
         void UpdatePreview()
         {
             string n = NamaFolder();
-            lblPreview.Text = n == null ? "Nama folder: (isi nama customer dulu)" : "Nama folder: " + n;
+            if (n == null) { lblPreview.Text = DateTime.Today.ToString("yyyyMMdd") + " " + segJenis.Pilihan[segJenis.Index] + " …"; lblPreview.ForeColor = Gaya.Teks2; }
+            else { lblPreview.Text = n; lblPreview.ForeColor = Gaya.Teks; }
         }
 
         void Mulai()
         {
             if (running) return;
-            var src = cboSumber.SelectedItem as SourceItem;
-            if (src == null || !Directory.Exists(src.Path)) { Pesan("Pilih kartu SD dulu. Colok kartunya lalu klik \"Cari ulang\"."); return; }
+            var src = sumber;
+            if (src == null || !Directory.Exists(src.Path)) { IsiSumber(); Pesan("Kartu SD belum terdeteksi. Colok kartunya dulu."); return; }
             string folder = NamaFolder();
-            if (folder == null) { Pesan("Isi nama customer dulu."); txtNama.Focus(); return; }
-            if (string.IsNullOrEmpty(settings.Tujuan)) { Pesan("Pilih folder tujuan dulu."); return; }
+            if (folder == null) { Pesan("Isi nama customer dulu."); txtNama.Box.Focus(); return; }
+            if (string.IsNullOrEmpty(settings.Tujuan)) { Pesan("Pilih folder tujuan dulu di Pengaturan."); return; }
 
             var tujuan = new List<string> { Path.Combine(settings.Tujuan, folder) };
             if (settings.Cadangan != "")
             {
-                if (!Directory.Exists(settings.Cadangan)) { Pesan("Folder backup kedua tidak ditemukan:\n" + settings.Cadangan + "\n\nColok hardisknya, atau klik \"Matikan\"."); return; }
+                if (!Directory.Exists(settings.Cadangan)) { Pesan("Folder backup kedua tidak ditemukan:\n" + settings.Cadangan + "\n\nColok hardisknya, atau matikan di Pengaturan."); return; }
                 tujuan.Add(Path.Combine(settings.Cadangan, folder));
             }
             foreach (var t in tujuan)
@@ -285,23 +647,49 @@ namespace BackedByKaia
 
             running = true;
             SetEnabled(false);
-            pnlHasil.Visible = false;
-            bar.Value = 0;
+            kartuHasil.Visible = false;
+            bar.Value = 0; bar.Visible = true;
             lastFolder = tujuan[0];
-            bool hanyaBaru = chkBaru.Checked;
+            bool hanyaBaru = settings.HanyaBaru;
             var th = new Thread(() => Kerja(src.Path, tujuan, hanyaBaru)) { IsBackground = true };
             th.Start();
         }
 
         void SetEnabled(bool on)
         {
-            foreach (Control c in Controls) if (c != bar && c != lblStatus && c != pnlHasil) c.Enabled = on;
-            btnMulai.Text = on ? "MULAI COPY" : "SEDANG MENYALIN...";
+            foreach (Control c in Controls) if (c != bar && c != lblStatus && c != kartuHasil) c.Enabled = on;
+            btnMulai.Text = on ? "Mulai Copy" : "Sedang menyalin…";
         }
 
         void Pesan(string s) { MessageBox.Show(this, s, "Backed by Kaia", MessageBoxButtons.OK, MessageBoxIcon.Information); }
 
         void UI(Action a) { try { BeginInvoke(a); } catch { } }
+
+        void Selesai(string msg, Color warna, bool bisaBuka)
+        {
+            running = false;
+            SetEnabled(true);
+            lblStatus.Text = "";
+            bar.Visible = false;
+            bool sukses = warna.G > 100 && warna.R < 100;
+            bool peringatan = !sukses && warna.G > 100;
+            var baris = msg.Split('\n');
+            string judul, ket;
+            if (sukses) { judul = "Selesai, kartu aman diformat"; ket = baris[0].Replace("SELESAI. ", ""); }
+            else if (peringatan) { judul = "Tidak ada yang dicopy"; ket = msg; }
+            else { judul = "Jangan format kartu dulu"; ket = baris[0].Replace("ADA MASALAH: ", "").Replace("GAGAL: ", "") + (baris.Length > 1 && !baris[1].StartsWith("JANGAN") ? " " + baris[1] : ""); }
+            lblHasil.Text = judul;
+            lblHasilKet.Text = ket;
+            ikonHasil.Warna = sukses ? Gaya.Hijau : peringatan ? Gaya.Oranye : Gaya.Merah;
+            ikonHasil.Jenis = sukses ? "ok" : "warn";
+            ikonHasil.Invalidate();
+            btnBuka.Visible = bisaBuka;
+            lblHasilKet.Width = (bisaBuka ? btnBuka.Left - 12 : kartuHasil.Width - 18) - lblHasilKet.Left;
+            kartuHasil.Visible = true;
+            kartuHasil.BringToFront();
+            if (sukses) txtNama.Box.Clear();
+            System.Media.SystemSounds.Asterisk.Play();
+        }
 
         // ---------------- proses copy (di thread terpisah) ----------------
         void Kerja(string sumber, List<string> tujuan, bool hanyaBaru)
@@ -351,7 +739,7 @@ namespace BackedByKaia
                         if (semuaOk) { ok++; riwayatBaru.Add(Kunci(f)); }
                         done += f.Length;
                         int pct = total == 0 ? 100 : (int)(done * 100 / total);
-                        UI(() => bar.Value = Math.Min(100, pct));
+                        UI(() => bar.Value = pct);
                     }
                 }
                 TulisRiwayat(riwayatBaru);
@@ -375,19 +763,6 @@ namespace BackedByKaia
                 string m = "GAGAL: " + ex.Message + "\nJANGAN format kartu dulu.";
                 UI(() => Selesai(m, Color.FromArgb(190, 40, 40), Directory.Exists(lastFolder)));
             }
-        }
-
-        void Selesai(string msg, Color warna, bool bisaBuka)
-        {
-            running = false;
-            SetEnabled(true);
-            lblStatus.Text = "";
-            lblHasil.Text = msg;
-            pnlHasil.BackColor = warna;
-            btnBuka.Visible = bisaBuka;
-            pnlHasil.Visible = true;
-            if (warna.G > 100 && warna.R < 100) { bar.Value = 100; txtNama.Clear(); }
-            System.Media.SystemSounds.Asterisk.Play();
         }
 
         static string GB(long b) { return (b / 1024.0 / 1024 / 1024).ToString("0.00") + " GB"; }
