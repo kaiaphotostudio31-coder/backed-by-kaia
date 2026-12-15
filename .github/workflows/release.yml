@@ -1,0 +1,25 @@
+name: Lampirkan exe ke Release
+on:
+  release:
+    types: [published]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: cmd
+        run: |
+          mkdir dist
+          "%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /optimize+ /out:dist\BackedByKaia.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Core.dll src\BackedByKaia.cs
+          copy CARA-PAKAI.txt dist\
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\* -DestinationPath BackedByKaia-${{ github.event.release.tag_name }}.zip
+      - name: Upload ke release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: gh release upload "${{ github.event.release.tag_name }}" dist/BackedByKaia.exe "BackedByKaia-${{ github.event.release.tag_name }}.zip" --clobber

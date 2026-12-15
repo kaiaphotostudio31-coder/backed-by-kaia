@@ -8,6 +8,15 @@ Aplikasi Windows sederhana untuk backup foto dari SD card di studio.
 - Foto yang sudah pernah dicopy dilewati
 - Backup kedua opsional (misal hardisk eksternal)
 
+<p>
+  <img src="docs/layar-utama.png" width="380" alt="Layar utama">
+  <img src="docs/selesai.png" width="380" alt="Copy selesai">
+</p>
+
+## Unduh
+
+Ambil `BackedByKaia.exe` dari halaman [Releases](../../releases/latest), lalu dobel klik. Tidak perlu install.
+
 Cara pakai untuk staf: lihat [CARA-PAKAI.txt](CARA-PAKAI.txt).
 
 ## Build
@@ -17,6 +26,7 @@ Butuh Windows 10/11 (.NET Framework 4.x sudah bawaan).
 - **Windows:** dobel klik `build.bat` → hasil di `dist\BackedByKaia.exe`
 - **Linux/macOS (Mono):** `./build.sh`
 - **GitHub Actions:** setiap push ke `main`, file `.exe` siap unduh di tab *Actions* → run terbaru → *Artifacts*.
+- **Release:** setiap kali Release baru diterbitkan, `.exe` dan `.zip` otomatis dilampirkan.
 
 Pengaturan dan riwayat tersimpan di `%APPDATA%\BackedByKaia\`.
 

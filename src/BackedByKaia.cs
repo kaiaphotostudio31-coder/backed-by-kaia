@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Backed by Kaia")]
 [assembly: System.Reflection.AssemblyProduct("Backed by Kaia")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
 
 namespace BackedByKaia
 {
