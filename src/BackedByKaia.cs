@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 [assembly: System.Reflection.AssemblyTitle("Backed by Kaia")]
 [assembly: System.Reflection.AssemblyProduct("Backed by Kaia")]
-[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.1.0")]
 
 namespace BackedByKaia
 {
@@ -417,6 +417,112 @@ namespace BackedByKaia
         }
     }
 
+    // Saklar ala iOS (pil hijau dengan bulatan putih)
+    class Saklar : Control
+    {
+        bool on;
+        public event EventHandler Berubah;
+        public Func<bool, bool> Boleh;   // dipanggil sebelum berubah; false = batal
+        public bool Checked { get { return on; } set { if (on != value) { on = value; Invalidate(); } } }
+        public Saklar()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            Cursor = Cursors.Hand; Size = new Size(46, 28);
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (Boleh != null && !Boleh(!on)) return;
+            on = !on; Invalidate();
+            if (Berubah != null) Berubah(this, EventArgs.Empty);
+        }
+        public static void Gambar(Graphics g, RectangleF r, bool on)
+        {
+            using (var p = Gaya.Bulat(r, r.Height / 2)) using (var b = new SolidBrush(on ? Gaya.Hijau : Color.FromArgb(220, 220, 225))) g.FillPath(b, p);
+            float d = r.Height - 4, x = on ? r.Right - d - 2 : r.X + 2;
+            using (var b = new SolidBrush(Color.FromArgb(30, 0, 0, 0))) g.FillEllipse(b, x, r.Y + 3, d, d);
+            using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, x, r.Y + 2, d, d);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Kartu);
+            Gambar(g, new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f), on);
+        }
+    }
+
+    // Daftar event: baris membulat, saklar di kanan
+    class DaftarAcara : Control
+    {
+        public List<Acara> Sumber = new List<Acara>();
+        public int Terpilih = -1;
+        public Func<Acara, bool, bool> Boleh;
+        public event EventHandler Berubah;
+        int geser; const int TinggiBaris = 46;
+        public DaftarAcara()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            TabStop = true;
+        }
+        Rectangle Baris(int i) { return new Rectangle(0, i * (TinggiBaris + 6) - geser, Width - 1, TinggiBaris); }
+        RectangleF Tombol(Rectangle b) { return new RectangleF(b.Right - 14 - 46, b.Y + (b.Height - 28) / 2f, 46, 28); }
+        int MaksGeser { get { return Math.Max(0, Sumber.Count * (TinggiBaris + 6) - 6 - Height); } }
+        public void Pastikan(int i)
+        {
+            if (i < 0) return;
+            var b = Baris(i);
+            if (b.Top < 0) geser += b.Top; else if (b.Bottom > Height) geser += b.Bottom - Height;
+            geser = Math.Max(0, Math.Min(MaksGeser, geser)); Invalidate();
+        }
+        protected override void OnMouseWheel(MouseEventArgs e) { geser = Math.Max(0, Math.Min(MaksGeser, geser - e.Delta / 3)); Invalidate(); base.OnMouseWheel(e); }
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            Focus();
+            for (int i = 0; i < Sumber.Count; i++)
+            {
+                var b = Baris(i);
+                if (!b.Contains(e.Location)) continue;
+                Terpilih = i;
+                var t = Tombol(b); t.Inflate(6, 6);
+                if (t.Contains(e.Location))
+                {
+                    var a = Sumber[i];
+                    if (Boleh == null || Boleh(a, !a.Tampil)) { a.Tampil = !a.Tampil; if (Berubah != null) Berubah(this, EventArgs.Empty); }
+                }
+                break;
+            }
+            Invalidate(); base.OnMouseDown(e);
+        }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Up && Terpilih > 0) { Terpilih--; Pastikan(Terpilih); }
+            if (e.KeyCode == Keys.Down && Terpilih < Sumber.Count - 1) { Terpilih++; Pastikan(Terpilih); }
+            base.OnKeyDown(e);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics; Gaya.Halus(g);
+            g.Clear(Parent != null ? Parent.BackColor : Gaya.Kartu);
+            for (int i = 0; i < Sumber.Count; i++)
+            {
+                var b = Baris(i);
+                if (b.Bottom < 0 || b.Top > Height) continue;
+                bool sel = i == Terpilih;
+                using (var p = Gaya.Bulat(new RectangleF(b.X + 0.5f, b.Y + 0.5f, b.Width - 1, b.Height - 1), 12))
+                {
+                    using (var br = new SolidBrush(sel ? Color.FromArgb(232, 240, 255) : Gaya.Isian)) g.FillPath(br, p);
+                    if (sel) using (var pen = new Pen(Color.FromArgb(140, Gaya.Aksen), 1.5f)) g.DrawPath(pen, p);
+                }
+                var a = Sumber[i];
+                var tr = new Rectangle(b.X + 16, b.Y, b.Width - 16 - 80, b.Height);
+                using (var f = Gaya.F(11f, sel ? FontStyle.Bold : FontStyle.Regular, true))
+                    TextRenderer.DrawText(g, a.Nama, f, tr, Gaya.Teks, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                Saklar.Gambar(g, Tombol(b), a.Tampil);
+            }
+        }
+    }
+
     // ======================= jendela pengaturan =======================
     class PengaturanForm : Form
     {
@@ -448,14 +554,11 @@ namespace BackedByKaia
             y += k2.Height + 14;
 
             var k3 = new Kartu(); k3.SetBounds(20, y, 480, 150); Controls.Add(k3);
-            var chk = new CheckBox { Text = "Lewati foto yang sudah pernah dicopy", Checked = st.HanyaBaru, AutoSize = true, Location = new Point(18, 14), BackColor = Gaya.Kartu, ForeColor = Gaya.Teks, Font = Gaya.F(10f, FontStyle.Bold, true) };
-            chk.CheckedChanged += delegate { st.HanyaBaru = chk.Checked; st.Save(); };
-            var ket = new Label { Text = "Berguna kalau kartu tidak diformat setiap ganti customer.", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(36, 42), BackColor = Gaya.Kartu };
-            k3.Controls.Add(chk); k3.Controls.Add(ket);
-            var chk2 = new CheckBox { Text = "Jalan otomatis saat Windows menyala", Checked = st.MulaiWindows, AutoSize = true, Location = new Point(18, 84), BackColor = Gaya.Kartu, ForeColor = Gaya.Teks, Font = Gaya.F(10f, FontStyle.Bold, true) };
-            chk2.CheckedChanged += delegate { st.MulaiWindows = chk2.Checked; st.Save(); st.TerapkanMulaiWindows(); };
-            var ket2 = new Label { Text = "Aplikasi menunggu di pojok kanan bawah, muncul saat kartu dicolok.", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(36, 112), BackColor = Gaya.Kartu };
-            k3.Controls.Add(chk2); k3.Controls.Add(ket2);
+            var sk1 = BarisSaklar(k3, 14, "Lewati foto yang sudah dicopy", "Berguna kalau kartu tidak diformat tiap customer.", st.HanyaBaru);
+            sk1.Berubah += delegate { st.HanyaBaru = sk1.Checked; st.Save(); };
+            var pemisah = new Panel { BackColor = Gaya.Garis }; pemisah.SetBounds(18, 74, k3.Width - 36, 1); k3.Controls.Add(pemisah);
+            var sk2 = BarisSaklar(k3, 86, "Jalan otomatis saat Windows menyala", "Menunggu di pojok kanan bawah, muncul saat kartu dicolok.", st.MulaiWindows);
+            sk2.Berubah += delegate { st.MulaiWindows = sk2.Checked; st.Save(); st.TerapkanMulaiWindows(); };
 
             BuatKartuAcara(new Rectangle(520, 72, 400, 72 + 104 + 14 + 104 + 14 + 150 - 72));
 
@@ -466,45 +569,49 @@ namespace BackedByKaia
             Isi();
         }
 
-        CheckedListBox daftar = new CheckedListBox();
+        Saklar BarisSaklar(Control k, int y, string judul, string ket, bool nilai)
+        {
+            k.Controls.Add(new Label { Text = judul, Font = Gaya.F(10.5f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(18, y), BackColor = Gaya.Kartu });
+            k.Controls.Add(new Label { Text = ket, ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(18, y + 24), BackColor = Gaya.Kartu });
+            var sk = new Saklar { Checked = nilai, BackColor = Gaya.Kartu };
+            sk.Location = new Point(k.Width - 18 - sk.Width, y + 10);
+            k.Controls.Add(sk);
+            return sk;
+        }
+
+        DaftarAcara daftar = new DaftarAcara();
         Label lblJumlah = new Label();
-        bool isiDaftar;
 
         void BuatKartuAcara(Rectangle r)
         {
             var k = new Kartu(); k.Bounds = r; Controls.Add(k);
             k.Controls.Add(new Label { Text = "Jenis foto / event", Font = Gaya.F(10.5f, FontStyle.Bold, true), ForeColor = Gaya.Teks, AutoSize = true, Location = new Point(18, 14), BackColor = Gaya.Kartu });
-            k.Controls.Add(new Label { Text = "Centang yang tampil di layar depan (maks. " + Settings.MaksTampil + ").\nSisanya ada di pilihan \"Lainnya\".", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(18, 38), BackColor = Gaya.Kartu });
+            k.Controls.Add(new Label { Text = "Nyalakan yang tampil di layar depan (maks. " + Settings.MaksTampil + ").\nSisanya ada di pilihan \"Lainnya\".", ForeColor = Gaya.Teks2, AutoSize = true, Location = new Point(18, 38), BackColor = Gaya.Kartu });
 
-            daftar.SetBounds(18, 84, r.Width - 36, r.Height - 84 - 52);
-            daftar.BorderStyle = BorderStyle.None; daftar.BackColor = Gaya.Isian; daftar.ForeColor = Gaya.Teks;
-            daftar.Font = Gaya.F(11f); daftar.CheckOnClick = true; daftar.IntegralHeight = false;
-            daftar.ItemCheck += (s, e) =>
+            daftar.SetBounds(18, 84, r.Width - 36, r.Height - 84 - 58);
+            daftar.Sumber = st.Acara;
+            daftar.Boleh = (a, nilai) =>
             {
-                if (isiDaftar) return;
-                var a = (Acara)daftar.Items[e.Index];
                 int jumlah = st.Acara.Count(x => x.Tampil);
-                if (e.NewValue == CheckState.Checked && !a.Tampil && jumlah >= Settings.MaksTampil)
-                { e.NewValue = CheckState.Unchecked; Info("Maksimal " + Settings.MaksTampil + " event yang tampil di layar depan.\nHilangkan centang salah satu dulu."); return; }
-                if (e.NewValue == CheckState.Unchecked && a.Tampil && jumlah <= 1)
-                { e.NewValue = CheckState.Checked; Info("Minimal satu event harus tampil di layar depan."); return; }
-                a.Tampil = e.NewValue == CheckState.Checked; st.Save();
-                BeginInvoke((Action)HitungJumlah);
+                if (nilai && jumlah >= Settings.MaksTampil) { Info("Maksimal " + Settings.MaksTampil + " event yang tampil di layar depan.\nMatikan salah satu dulu."); return false; }
+                if (!nilai && jumlah <= 1) { Info("Minimal satu event harus tampil di layar depan."); return false; }
+                return true;
             };
+            daftar.Berubah += delegate { st.Save(); HitungJumlah(); };
             k.Controls.Add(daftar);
 
-            int y = r.Height - 40, posX = 18;
-            Func<string, EventHandler, Color, TombolTeks> tombol = (t, h, c) =>
+            int y = r.Height - 46, posX = 18;
+            var abu = Color.FromArgb(232, 232, 237); var abuHover = Color.FromArgb(220, 220, 226);
+            Action<string, EventHandler, Color, Color, Color, int> tombol = (t, h, isi, hover, tulisan, lebar) =>
             {
-                var b = new TombolTeks { Text = t, Font = Gaya.F(10f, FontStyle.Bold, true), BackColor = Gaya.Kartu, Location = new Point(posX, y) };
-                if (c != Gaya.Aksen) { b.ForeColor = c; b.MouseEnter += delegate { b.ForeColor = c; }; b.MouseLeave += delegate { b.ForeColor = c; }; }
-                b.Click += h; k.Controls.Add(b); posX += b.PreferredWidth + 14; return b;
+                var b = new TombolPil { Text = t, Isi = isi, IsiHover = hover, Tulisan = tulisan, Font = Gaya.F(9.5f, FontStyle.Bold, true), BackColor = Gaya.Kartu };
+                b.SetBounds(posX, y, lebar, 32); b.Click += h; k.Controls.Add(b); posX += lebar + 8;
             };
-            tombol("+ Tambah", delegate { Tambah(); }, Gaya.Aksen);
-            tombol("Ganti nama", delegate { GantiNama(); }, Gaya.Aksen);
-            tombol("Naik", delegate { Geser(-1); }, Gaya.Aksen);
-            tombol("Turun", delegate { Geser(1); }, Gaya.Aksen);
-            tombol("Hapus", delegate { Hapus(); }, Gaya.Merah);
+            tombol("+ Tambah", delegate { Tambah(); }, Gaya.Aksen, Gaya.AksenGelap, Color.White, 92);
+            tombol("Ganti nama", delegate { GantiNama(); }, abu, abuHover, Gaya.Teks, 96);
+            tombol("↑", delegate { Geser(-1); }, abu, abuHover, Gaya.Teks, 40);
+            tombol("↓", delegate { Geser(1); }, abu, abuHover, Gaya.Teks, 40);
+            tombol("Hapus", delegate { Hapus(); }, Color.FromArgb(255, 235, 234), Color.FromArgb(255, 222, 220), Gaya.Merah, r.Width - 18 - posX);
             lblJumlah.SetBounds(r.Width - 18 - 120, 16, 120, 22); lblJumlah.TextAlign = ContentAlignment.TopRight;
             lblJumlah.ForeColor = Gaya.Teks2; lblJumlah.BackColor = Gaya.Kartu; k.Controls.Add(lblJumlah);
             IsiDaftar(0);
@@ -514,11 +621,10 @@ namespace BackedByKaia
 
         void IsiDaftar(int pilih)
         {
-            isiDaftar = true;
-            daftar.Items.Clear();
-            foreach (var a in st.Acara) daftar.Items.Add(a, a.Tampil);
-            if (daftar.Items.Count > 0) daftar.SelectedIndex = Math.Max(0, Math.Min(pilih, daftar.Items.Count - 1));
-            isiDaftar = false;
+            daftar.Sumber = st.Acara;
+            daftar.Terpilih = st.Acara.Count == 0 ? -1 : Math.Max(0, Math.Min(pilih, st.Acara.Count - 1));
+            daftar.Pastikan(daftar.Terpilih);
+            daftar.Invalidate();
             HitungJumlah();
         }
 
@@ -540,7 +646,7 @@ namespace BackedByKaia
 
         void GantiNama()
         {
-            int i = daftar.SelectedIndex; if (i < 0) return;
+            int i = daftar.Terpilih; if (i < 0) return;
             var a = st.Acara[i];
             var n = IsiNamaForm.Tanya(this, "Ganti nama event", a.Nama);
             if (n == null || NamaSudahAda(n, a)) return;
@@ -549,7 +655,7 @@ namespace BackedByKaia
 
         void Geser(int arah)
         {
-            int i = daftar.SelectedIndex, j = i + arah;
+            int i = daftar.Terpilih, j = i + arah;
             if (i < 0 || j < 0 || j >= st.Acara.Count) return;
             var a = st.Acara[i]; st.Acara[i] = st.Acara[j]; st.Acara[j] = a;
             st.Save(); IsiDaftar(j);
@@ -557,7 +663,7 @@ namespace BackedByKaia
 
         void Hapus()
         {
-            int i = daftar.SelectedIndex; if (i < 0) return;
+            int i = daftar.Terpilih; if (i < 0) return;
             if (st.Acara.Count <= 1) { Info("Minimal harus ada satu event."); return; }
             var a = st.Acara[i];
             if (MessageBox.Show(this, "Hapus event \"" + a.Nama + "\"?\n\nFolder foto yang sudah ada tidak ikut terhapus.", "Backed by Kaia", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
